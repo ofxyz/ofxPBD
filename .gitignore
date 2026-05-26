@@ -1,0 +1,18 @@
+# Build output
+obj/
+bin/
+!bin/data/
+
+# IDE / project generator output
+*.xcodeproj/
+*.xcworkspace/
+*.suo
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+.vs/
+*.code-workspace
+
+# macOS
+.DS_Store
