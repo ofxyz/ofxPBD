@@ -105,9 +105,9 @@ This decouples constraint stiffness from the timestep and number of substeps, ma
 Key concepts used directly in `pbd/constraints.h` and `pbd/solver.h`:
 
 | XPBD concept | ofxPBD location |
-|---|---|
+| --- | --- |
 | Compliance `α̃ = α / Δt²` | `solve_distance`, `solve_volume` in `constraints.h` |
-| Position update `Δx = −C / (w + α̃) · ∇C / |∇C|²` | All constraint solvers |
+| Position update `Δx = −C / (w + α̃) · ∇C / ‖∇C‖²` | All constraint solvers |
 | Velocity from positions `v = (x − x_prev) / Δt` | `XPBDSolver::update_velocities` in `solver.h` |
 | Sub-stepping for stability | `SolverConfig::substeps` in `solver.h` |
 
