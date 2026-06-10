@@ -1,6 +1,8 @@
 #pragma once
 #include "ofMain.h"
 #include "ofxImGui.h"
+#include "ofxPBDExampleCam.h"
+#include "ofxPBDExampleDock.h"
 #include "ImTheme.h"
 #include "ImThemeRegistry.h"
 #include "ImFonts.h"

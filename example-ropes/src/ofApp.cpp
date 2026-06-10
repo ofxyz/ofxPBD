@@ -487,6 +487,20 @@ void ofApp::drawControlPanel() {
         if (ImGui::Button(ICON_FA_PAUSE " Pause", ImVec2(-1,0)))       physics.setPaused(true);
     }
 
+    ImGui::SeparatorText("Bridge Geometry");
+    {
+        bool rebuild = false;
+        ImGui::SliderInt  ("Segments",   &bridgeSegments, 4,   60);
+        rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SliderFloat("Span",       &bridgeSpan,     4.f, 30.f, "%.1f");
+        rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SliderFloat("Height",     &bridgeHeight,   1.f, 14.f, "%.1f");
+        rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SliderFloat("Rail Width", &bridgeWidth,    0.3f, 5.f, "%.2f");
+        rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        if (rebuild) resetBridge();
+    }
+
     ImGui::SeparatorText("Bridge");
     ImGui::SliderFloat("Wind",       &windStrength, 0.f, 15.f);
     ImGui::TextDisabled("  0 = calm   15 = gale");

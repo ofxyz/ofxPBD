@@ -54,7 +54,8 @@ void ofApp::setup() {
 
     // Physics
     pbd::SolverConfig cfg;
-    cfg.substeps = 18;
+    cfg.substeps = 14;
+    cfg.enable_cloth_self_collision = false;
     physics.setup(cfg);
 
     resetScene();
@@ -110,11 +111,13 @@ void ofApp::resetScene() {
     // Cloth — vertical curtain centred on x=0, top at y=8
     float halfW = float(clothCols - 1) * clothSpacing * 0.5f;
     glm::vec3 origin = { -halfW, 8.f, 0.f };
+    // Lighter than cannon balls (mass 2 default) so momentum transfer reads clearly.
     clothBody = pbd_kit::makePhysicsCloth(reg, clothMesh,
                                            clothCols, clothRows, clothSpacing,
                                            origin,
-                                           { 1.f, 0.f, 0.f },   // right
-                                           { 0.f,-1.f, 0.f });   // down
+                                           { 1.f, 0.f, 0.f },
+                                           { 0.f,-1.f, 0.f },
+                                           0.85f);
 
     // Apply live compliance values to all constraints of this cloth
     const auto& cb = reg.get<pbd::cloth_body>(clothBody);
@@ -123,7 +126,7 @@ void ofApp::resetScene() {
             // Skip-1 bend constraints have non-zero rest compliance already;
             // scale by user sliders relative to default.
             bool isBend = dc->rest_len > clothSpacing * 1.5f;
-            dc->compliance = isBend ? bendCompliance : distCompliance;
+            dc->compliance = isBend ? bendCompliance : edgeCompliance();
         }
     }
 
@@ -135,6 +138,15 @@ void ofApp::clearBalls() {
     for (auto e : balls)
         if (reg.valid(e)) reg.destroy(e);
     balls.clear();
+}
+
+void ofApp::syncBallMasses() {
+    const float inv = 1.f / std::max(ballMass, 0.01f);
+    for (auto e : balls) {
+        if (!reg.valid(e)) continue;
+        if (auto* p = reg.try_get<pbd::particle>(e))
+            p->inv_mass = inv;
+    }
 }
 
 // ============================================================================
@@ -149,6 +161,10 @@ void ofApp::spawnBall(int screenX, int screenY) {
     glm::vec3 spawnPos = camPos + dir * 2.f;
     float invMass = 1.f / std::max(ballMass, 0.01f);
     auto e = pbd::makeDynamicSphere(reg, spawnPos, ballRadius, invMass, dir * ballSpeed);
+    if (auto* sc = reg.try_get<pbd::sphere_collider>(e)) {
+        sc->friction    = 0.08f;
+        sc->restitution = 0.55f;
+    }
     balls.push_back(e);
 }
 
@@ -297,8 +313,13 @@ void ofApp::drawControlPanel() {
 
     ImGui::SeparatorText("Cloth");
     bool changed = false;
-    changed |= ImGui::SliderFloat("Stiffness",      &distCompliance, 0.f, 1e-2f, "%.4f");
+    changed |= ImGui::SliderFloat("Stretch",          &stretch,        0.f, 3.f, "%.2f");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("0 = stiff — edges keep rest length (pinned corners fixed).\n"
+                          "Raise to let the sheet elongate and droop under gravity.");
     changed |= ImGui::SliderFloat("Bend Resist",    &bendCompliance, 0.f, 1e-1f, "%.4f");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Skip-1 bend links — lower = easier folding");
     if (changed) {
         // Live-update constraint compliances on the existing cloth
         if (reg.valid(clothBody)) {
@@ -306,7 +327,7 @@ void ofApp::drawControlPanel() {
             for (auto ce : cb.constraints) {
                 if (auto* dc = reg.try_get<pbd::distance_constraint>(ce)) {
                     bool isBend = dc->rest_len > clothSpacing * 1.5f;
-                    dc->compliance = isBend ? bendCompliance : distCompliance;
+                    dc->compliance = isBend ? bendCompliance : edgeCompliance();
                 }
             }
         }
@@ -315,7 +336,8 @@ void ofApp::drawControlPanel() {
 
     ImGui::SeparatorText("Cannon");
     ImGui::SliderFloat("Ball Radius", &ballRadius, 0.05f, 1.5f);
-    ImGui::SliderFloat("Ball Mass",   &ballMass,   0.1f, 50.f);
+    if (ImGui::SliderFloat("Ball Mass", &ballMass, 0.1f, 50.f))
+        syncBallMasses();
     ImGui::SliderFloat("Speed",       &ballSpeed,  2.f,  80.f);
     if (ImGui::Button(ICON_FA_CIRCLE " Clear Balls", ImVec2(-1,0))) clearBalls();
 
@@ -323,6 +345,7 @@ void ofApp::drawControlPanel() {
     ImGui::Checkbox("Wireframe  (W)", &wireframe);
 
     ImGui::SeparatorText("Help");
+    ImGui::TextDisabled("Mass affects all balls in flight");
     ImGui::TextDisabled("Left-click  →  fire");
     ImGui::TextDisabled("Right-drag  →  orbit   Middle-drag  →  pan");
     ImGui::TextDisabled("R  →  reset cloth");

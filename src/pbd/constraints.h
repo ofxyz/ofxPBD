@@ -639,6 +639,84 @@ inline void solve_capsule_contact(particle& p,
     }
 }
 
+// Sphere vs segment capsule with impulse on both the sphere and segment endpoints.
+inline void solve_capsule_contact_two_body(particle& sphere,
+                                            particle& seg_a,
+                                            particle& seg_b,
+                                            const glm::vec3& cap_a,
+                                            const glm::vec3& cap_b,
+                                            const capsule_collider& cap,
+                                            float sphere_radius = 0.f,
+                                            float sdt           = 0.f,
+                                            float extra_restitution = 0.f,
+                                            float extra_friction    = 0.f,
+                                            spin* sp                = nullptr)
+{
+    glm::vec3 ab   = cap_b - cap_a;
+    float     len2 = glm::dot(ab, ab);
+    float     u    = 0.f;
+    glm::vec3 closest = cap_a;
+    if (len2 > 1e-12f) {
+        u = glm::clamp(glm::dot(sphere.position - cap_a, ab) / len2, 0.f, 1.f);
+        closest = cap_a + ab * u;
+    }
+
+    glm::vec3 diff = sphere.position - closest;
+    float     dist = glm::length(diff);
+    float     total_r = cap.radius + sphere_radius;
+    if (dist < 1e-9f) {
+        diff = glm::vec3(0.f, 1.f, 0.f);
+        dist = 1e-9f;
+    }
+
+    const float slop = contact_band_slop(sphere_radius);
+    const float gap  = dist - total_r;
+    if (gap > slop) return;
+
+    glm::vec3 n = diff / dist;
+    const float wa = seg_a.inv_mass * (1.f - u) * (1.f - u);
+    const float wb = seg_b.inv_mass * u * u;
+    const float w  = sphere.inv_mass + wa + wb;
+    if (w < 1e-9f) return;
+
+    if (gap < 0.f) {
+        const float lambda = (-gap) / w;
+        sphere.position += n * (lambda * sphere.inv_mass);
+        seg_a.position  -= n * (lambda * seg_a.inv_mass * (1.f - u));
+        seg_b.position  -= n * (lambda * seg_b.inv_mass * u);
+    }
+
+    if (sdt < 1e-9f) return;
+
+    const glm::vec3 v_sphere = implied_velocity(sphere, sdt);
+    const glm::vec3 v_seg    = implied_velocity(seg_a, sdt) * (1.f - u)
+                             + implied_velocity(seg_b, sdt) * u;
+    const glm::vec3 v_rel    = v_sphere - v_seg;
+    const float     vn       = glm::dot(v_rel, n);
+    if (vn < 0.f) {
+        const float e = std::max(cap.restitution, extra_restitution);
+        const float f = std::min(std::max(cap.friction, extra_friction), 1.f);
+        const float e_term = (1.f + e) * vn * sdt / w;
+
+        sphere.prev_position += sphere.inv_mass * e_term * n;
+        seg_a.prev_position  -= seg_a.inv_mass * (1.f - u) * e_term * n;
+        seg_b.prev_position  -= seg_b.inv_mass * u * e_term * n;
+
+        if (sp && sphere_radius > 0.f) {
+            glm::vec3 r_c       = -sphere_radius * n;
+            glm::vec3 v_contact = v_sphere + glm::cross(sp->angular_vel, r_c);
+            glm::vec3 v_t       = v_contact - glm::dot(v_contact, n) * n;
+            if (glm::length(v_t) > 1e-6f) {
+                sphere.prev_position += f * v_t * sdt;
+                sp->angular_vel -= f * sp->inv_inertia * glm::cross(r_c, v_t);
+            }
+        } else {
+            glm::vec3 vt = v_sphere - vn * n;
+            sphere.prev_position += f * vt * sdt;
+        }
+    }
+}
+
 // ============================================================================
 // Hinge / swing constraint (anchor ↔ child)
 // ============================================================================

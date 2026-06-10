@@ -54,9 +54,9 @@ public:
         for (int s = 0; s < config.substeps; ++s) {
             predict(reg, sdt, wind);
             resolve_collisions(reg, sdt, config.enable_ccd, config.ccd_skin, config.ccd_point_radius,
-                config.enable_cloth_self_collision, config.cloth_self_collision_scale);
+                config.enable_cloth_self_collision, config.cloth_self_collision_scale, true, true);
             resolve_collisions(reg, sdt, false, config.ccd_skin, config.ccd_point_radius,
-                config.enable_cloth_self_collision, config.cloth_self_collision_scale);
+                config.enable_cloth_self_collision, config.cloth_self_collision_scale, false, false);
             if (config.afterCollision)
                 config.afterCollision(reg, sdt);
             // Two passes reduce jitter on stiff assemblies.
@@ -65,8 +65,10 @@ public:
             if (config.afterConstraints)
                 config.afterConstraints(reg, sdt);
             // Constraints can re-penetrate contacts — resolve again.
+            // Static/discrete cleanup only — deformable contacts once per substep avoids
+            // constraint ↔ ball coupling jitter and balls sticking to cloth.
             resolve_collisions(reg, sdt, false, config.ccd_skin, config.ccd_point_radius,
-                config.enable_cloth_self_collision, config.cloth_self_collision_scale);
+                config.enable_cloth_self_collision, config.cloth_self_collision_scale, false, false);
             update_velocities(reg, sdt);
         }
     }

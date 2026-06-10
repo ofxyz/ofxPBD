@@ -32,6 +32,7 @@ private:
     void resetScene();
     void spawnBall(int screenX, int screenY);
     void clearBalls();
+    void syncBallMasses();
 
     // Rendering
     void drawScene();
@@ -56,8 +57,15 @@ private:
     float          clothSpacing = 0.35f;
 
     // Compliance params (live-editable → applied on reset)
-    float  distCompliance = 0.f;
+    float  stretch        = 0.f;      // 0 = rigid rest length, higher = more droop
     float  bendCompliance = 1e-3f;
+
+    float edgeCompliance() const {
+        // Linear + quadratic so low values are subtle, high end can droop freely
+        constexpr float kLinear = 0.025f;
+        constexpr float kQuad   = 0.015f;
+        return stretch * kLinear + stretch * stretch * kQuad;
+    }
 
     // Dynamic balls (cannon)
     std::vector<entt::entity> balls;

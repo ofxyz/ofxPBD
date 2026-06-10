@@ -4,6 +4,8 @@
 #include "ofxPBD.h"
 
 #include "ofxImGui.h"
+#include "ofxPBDExampleCam.h"
+#include "ofxPBDExampleDock.h"
 #include "ImTheme.h"
 #include "ImThemeRegistry.h"
 #include "ImFonts.h"
