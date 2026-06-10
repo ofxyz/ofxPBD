@@ -29,6 +29,7 @@
 #include "pbd/components.h"
 #include "pbd/constraints.h"
 #include "pbd/broadphase.h"
+#include "pbd/ccd.h"
 #include "pbd/solver.h"
 #include "pbd/factories.h"
 
@@ -101,6 +102,17 @@ public:
                 ofDrawLine(pa->position, pb->position);
         });
 
+        // Hinge / swing joints
+        ofSetColor(255, 220, 80, 200);
+        reg.view<pbd::hinge_constraint>().each([&](const pbd::hinge_constraint& h) {
+            auto* pa = reg.try_get<pbd::particle>(h.anchor);
+            auto* pb = reg.try_get<pbd::particle>(h.child);
+            if (pa && pb) {
+                ofDrawLine(pa->position, pb->position);
+                ofDrawSphere(pa->position, 0.06f);
+            }
+        });
+
         // Dynamic sphere colliders
         ofSetColor(255, 160, 60);
         reg.view<pbd::sphere_collider>().each([&](auto e, const pbd::sphere_collider& sc) {
@@ -134,6 +146,15 @@ public:
             ofPopMatrix();
         });
 
+        // Capsule colliders (shaft segments)
+        ofSetColor(100, 180, 255, 180);
+        reg.view<pbd::capsule_collider>().each([&](const pbd::capsule_collider& cap) {
+            auto* pa = reg.try_get<pbd::particle>(cap.endpoint_a);
+            auto* pb = reg.try_get<pbd::particle>(cap.endpoint_b);
+            if (pa && pb)
+                ofDrawLine(pa->position, pb->position);
+        });
+
         ofPopStyle();
     }
 
@@ -141,42 +162,3 @@ private:
     pbd::XPBDSolver solver;
     bool            paused = false;
 };
-
-// ============================================================================
-// Example camera helpers  (shared by ofxPBD example apps)
-// ============================================================================
-#include "ofEasyCam.h"
-#include "imgui.h"
-
-namespace ofxPBDExample {
-
-/// Left-drag orbit, middle-drag pan (double-click reset is off by default).
-inline void setupViewCam(ofEasyCam& cam) {
-    cam.removeAllInteractions();
-    cam.addInteraction(ofEasyCam::TRANSFORM_ROTATE, OF_MOUSE_BUTTON_LEFT);
-    cam.addInteraction(ofEasyCam::TRANSFORM_TRANSLATE_XY, OF_MOUSE_BUTTON_MIDDLE);
-}
-
-/// Same as setupViewCam but leaves the left button free for scene clicks (cannon).
-inline void setupViewCamReserveLeftClick(ofEasyCam& cam) {
-    cam.removeAllInteractions();
-    cam.addInteraction(ofEasyCam::TRANSFORM_ROTATE, OF_MOUSE_BUTTON_RIGHT);
-    cam.addInteraction(ofEasyCam::TRANSFORM_TRANSLATE_XY, OF_MOUSE_BUTTON_MIDDLE);
-}
-
-/// Dock host window flags — must include NoInputs when using PassthruCentralNode,
-/// otherwise the fullscreen host window steals mouse from ofEasyCam.
-inline ImGuiWindowFlags dockHostWindowFlags() {
-    return ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar
-         | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize
-         | ImGuiWindowFlags_NoMove     | ImGuiWindowFlags_NoBringToFrontOnFocus
-         | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoBackground
-         | ImGuiWindowFlags_NoInputs;
-}
-
-inline void updateViewCamInput(ofEasyCam& cam, bool imguiWantsMouse) {
-    if (imguiWantsMouse) cam.disableMouseInput();
-    else                 cam.enableMouseInput();
-}
-
-} // namespace ofxPBDExample

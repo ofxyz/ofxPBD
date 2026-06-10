@@ -19,6 +19,7 @@
 #include "broadphase.h"
 #include <entt/entity/registry.hpp>
 #include <cmath>     // std::isfinite
+#include <functional>
 
 namespace pbd {
 
@@ -26,6 +27,14 @@ struct SolverConfig {
     glm::vec3 gravity   { 0.f, -9.81f, 0.f };
     int       substeps  = 12;
     float     damping   = 0.9995f;   // velocity multiplier per substep
+    bool      enable_ccd      = true;    // swept-sphere CCD before discrete contacts
+    float     ccd_skin        = 1e-4f;   // separation after CCD placement
+    float     ccd_point_radius= 0.04f;   // probe radius for particles without sphere_collider
+    bool      enable_cloth_self_collision = true;
+    float     cloth_self_collision_scale  = 0.4f;  // min separation = spacing × scale
+    // Optional hooks each substep.
+    std::function<void(entt::registry&, float)> afterCollision;
+    std::function<void(entt::registry&, float)> afterConstraints;
 };
 
 class XPBDSolver {
@@ -44,8 +53,20 @@ public:
 
         for (int s = 0; s < config.substeps; ++s) {
             predict(reg, sdt, wind);
-            resolve_collisions(reg);
-            solve_constraints(reg, sdt);
+            resolve_collisions(reg, sdt, config.enable_ccd, config.ccd_skin, config.ccd_point_radius,
+                config.enable_cloth_self_collision, config.cloth_self_collision_scale);
+            resolve_collisions(reg, sdt, false, config.ccd_skin, config.ccd_point_radius,
+                config.enable_cloth_self_collision, config.cloth_self_collision_scale);
+            if (config.afterCollision)
+                config.afterCollision(reg, sdt);
+            // Two passes reduce jitter on stiff assemblies.
+            solve_constraints(reg, dt);
+            solve_constraints(reg, dt);
+            if (config.afterConstraints)
+                config.afterConstraints(reg, sdt);
+            // Constraints can re-penetrate contacts — resolve again.
+            resolve_collisions(reg, sdt, false, config.ccd_skin, config.ccd_point_radius,
+                config.enable_cloth_self_collision, config.cloth_self_collision_scale);
             update_velocities(reg, sdt);
         }
     }
@@ -63,17 +84,43 @@ private:
             p.velocity      *= config.damping;
             p.position      += p.velocity * dt;
         });
+
+        // Optional spin: Magnus force + orientation integration.
+        reg.view<particle, spin>().each([&](auto e, particle& p, spin& sp) {
+            if (p.inv_mass < 1e-9f) return;
+            if (reg.all_of<kinematic_tag>(e)) return;
+
+            // Magnus: F ∝ ω × v
+            float spd = glm::length(sp.angular_vel);
+            if (spd > 1e-4f && sp.magnus_scale > 1e-8f)
+                p.velocity += glm::cross(sp.angular_vel, p.velocity) * sp.magnus_scale * dt;
+
+            // Integrate orientation: rotate by ω * dt each substep
+            if (spd > 1e-6f) {
+                glm::vec3 axis = sp.angular_vel / spd;
+                sp.orientation = glm::normalize(
+                    glm::angleAxis(spd * dt, axis) * sp.orientation);
+            }
+
+            sp.angular_vel *= sp.ang_damping;
+        });
     }
 
     // ------------------------------------------------------------------
-    void solve_constraints(entt::registry& reg, float sdt) {
+    void solve_constraints(entt::registry& reg, float frame_dt) {
         reg.view<distance_constraint>().each([&](const distance_constraint& c) {
-            solve_distance(reg, c, sdt);
+            solve_distance(reg, c, frame_dt);
         });
         reg.view<volume_constraint>().each([&](const volume_constraint& c) {
-            solve_volume(reg, c, sdt);
+            solve_volume(reg, c, frame_dt);
         });
         // bend_constraint entities (if any were added manually):
+        reg.view<fixed_constraint>().each([&](const fixed_constraint& c) {
+            solve_fixed(reg, c, frame_dt);
+        });
+        reg.view<hinge_constraint>().each([&](const hinge_constraint& c) {
+            solve_hinge(reg, c, frame_dt);
+        });
         reg.view<bend_constraint>().each([&](const bend_constraint& c) {
             auto* pa = reg.try_get<particle>(c.a);
             auto* pb = reg.try_get<particle>(c.b);
@@ -93,7 +140,7 @@ private:
             float w     = pa->inv_mass + pb->inv_mass + pc->inv_mass + pd->inv_mass;
             if (w < 1e-9f) return;
 
-            float alpha  = c.compliance / (sdt * sdt);
+            float alpha  = c.compliance / (frame_dt * frame_dt);
             float lambda = -C / (w + alpha);
             glm::vec3 corr = lambda * (n1 + n2) * 0.25f;
             pa->position += corr * pa->inv_mass;

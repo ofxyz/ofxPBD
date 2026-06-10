@@ -60,9 +60,28 @@ inline void destroyBody(entt::registry& reg, entt::entity body)
         destroy_list(sb->particles);
         destroy_list(sb->constraints);
     }
-    if (auto* rd = reg.try_get<ragdoll_body>(body)) {
-        destroy_list(rd->particles);
-        destroy_list(rd->constraints);
+    if (auto* rigid = reg.try_get<rigid_body>(body)) {
+        destroy_list(rigid->particles);
+        destroy_list(rigid->constraints);
+    }
+    if (auto* hoop = reg.try_get<hoop_body>(body)) {
+        destroy_list(hoop->constraints);
+        if (reg.valid(hoop->mount_particle)) reg.destroy(hoop->mount_particle);
+        if (reg.valid(hoop->rim_particle))   reg.destroy(hoop->rim_particle);
+        if (reg.valid(hoop->backboard))      reg.destroy(hoop->backboard);
+        if (reg.valid(hoop->rim_torus))      reg.destroy(hoop->rim_torus);
+    }
+    if (auto* veh = reg.try_get<vehicle_body>(body)) {
+        destroy_list(veh->constraints);
+        destroy_list(veh->frame_particles);
+        auto destroy_wheel = [&](entt::entity w) {
+            if (reg.valid(w)) reg.destroy(w);
+        };
+        destroy_wheel(veh->fl_wheel);
+        destroy_wheel(veh->fr_wheel);
+        destroy_wheel(veh->rl_wheel);
+        destroy_wheel(veh->rr_wheel);
+        if (reg.valid(veh->engine)) reg.destroy(veh->engine);
     }
     if (reg.valid(body)) reg.destroy(body);
 }
@@ -260,115 +279,6 @@ inline entt::entity makeSoftSphere(entt::registry& reg,
 }
 
 // ============================================================================
-// makeRagdoll — 15-particle humanoid skeleton
-// ============================================================================
-// base_pos is the midpoint between the two feet on the floor (y = 0 plane).
-// The figure starts in a standing T-pose ~1.8 units tall.
-// Sphere colliders are placed on the head and torso particles so cannon balls
-// register satisfying hits on those large targets.
-
-inline entt::entity makeRagdoll(entt::registry& reg,
-                                 const glm::vec3& base_pos,
-                                 float inv_mass_feet = 0.f)   // 0 = feet pinned
-{
-    using D = ragdoll_body;
-    int bid  = detail::next_body_id();
-    auto body = reg.create();
-    auto& rd  = reg.emplace<ragdoll_body>(body);
-
-    // ---- Local joint positions (standing T-pose, feet at y≈0) ----
-    glm::vec3 lp[D::COUNT];
-    lp[D::HEAD]       = { 0.f,   1.72f,  0.f };
-    lp[D::CHEST]      = { 0.f,   1.25f,  0.f };
-    lp[D::HIPS]       = { 0.f,   0.85f,  0.f };
-    lp[D::L_SHOULDER] = {-0.32f, 1.25f,  0.f };
-    lp[D::R_SHOULDER] = { 0.32f, 1.25f,  0.f };
-    lp[D::L_ELBOW]    = {-0.38f, 0.88f,  0.f };
-    lp[D::R_ELBOW]    = { 0.38f, 0.88f,  0.f };
-    lp[D::L_HAND]     = {-0.40f, 0.50f,  0.f };
-    lp[D::R_HAND]     = { 0.40f, 0.50f,  0.f };
-    lp[D::L_HIP]      = {-0.14f, 0.85f,  0.f };
-    lp[D::R_HIP]      = { 0.14f, 0.85f,  0.f };
-    lp[D::L_KNEE]     = {-0.16f, 0.45f,  0.f };
-    lp[D::R_KNEE]     = { 0.16f, 0.45f,  0.f };
-    lp[D::L_FOOT]     = {-0.16f, 0.05f,  0.f };
-    lp[D::R_FOOT]     = { 0.16f, 0.05f,  0.f };
-
-    // ---- Particle masses (heavier torso, lighter limbs) ----
-    float im[D::COUNT];
-    im[D::HEAD]       = 1.0f;
-    im[D::CHEST]      = 0.5f;   // heavy torso
-    im[D::HIPS]       = 0.5f;
-    im[D::L_SHOULDER] = 1.0f;
-    im[D::R_SHOULDER] = 1.0f;
-    im[D::L_ELBOW]    = 1.4f;
-    im[D::R_ELBOW]    = 1.4f;
-    im[D::L_HAND]     = 2.0f;   // light hands
-    im[D::R_HAND]     = 2.0f;
-    im[D::L_HIP]      = 0.8f;
-    im[D::R_HIP]      = 0.8f;
-    im[D::L_KNEE]     = 1.2f;
-    im[D::R_KNEE]     = 1.2f;
-    im[D::L_FOOT]     = inv_mass_feet;
-    im[D::R_FOOT]     = inv_mass_feet;
-
-    rd.particles.resize(D::COUNT);
-    for (int i = 0; i < D::COUNT; ++i)
-        rd.particles[i] = make_particle(reg, base_pos + lp[i], im[i], bid);
-
-    // ---- Sphere colliders on high-impact body parts ----
-    // Head — satisfying large hit target
-    { auto& sc = reg.emplace<sphere_collider>(rd.particles[D::HEAD]);
-      sc.radius = 0.13f; sc.is_static = false;
-      sc.restitution = 0.3f; sc.friction = 0.4f; }
-    // Upper torso
-    { auto& sc = reg.emplace<sphere_collider>(rd.particles[D::CHEST]);
-      sc.radius = 0.13f; sc.is_static = false;
-      sc.restitution = 0.2f; sc.friction = 0.5f; }
-    // Hips
-    { auto& sc = reg.emplace<sphere_collider>(rd.particles[D::HIPS]);
-      sc.radius = 0.11f; sc.is_static = false;
-      sc.restitution = 0.2f; sc.friction = 0.5f; }
-
-    // ---- Constraints ----
-    auto add_dist = [&](int a, int b, float compliance = 0.f) {
-        float len = glm::distance(base_pos + lp[a], base_pos + lp[b]);
-        auto  ce  = reg.create();
-        auto& dc  = reg.emplace<distance_constraint>(ce);
-        dc.a = rd.particles[a]; dc.b = rd.particles[b];
-        dc.rest_len = len; dc.compliance = compliance;
-        rd.constraints.push_back(ce);
-    };
-
-    // Primary skeleton bones (rigid)
-    add_dist(D::HEAD,       D::CHEST);
-    add_dist(D::CHEST,      D::HIPS);
-    add_dist(D::CHEST,      D::L_SHOULDER);
-    add_dist(D::CHEST,      D::R_SHOULDER);
-    add_dist(D::HIPS,       D::L_HIP);
-    add_dist(D::HIPS,       D::R_HIP);
-    add_dist(D::L_SHOULDER, D::L_ELBOW);
-    add_dist(D::L_ELBOW,    D::L_HAND);
-    add_dist(D::R_SHOULDER, D::R_ELBOW);
-    add_dist(D::R_ELBOW,    D::R_HAND);
-    add_dist(D::L_HIP,      D::L_KNEE);
-    add_dist(D::L_KNEE,     D::L_FOOT);
-    add_dist(D::R_HIP,      D::R_KNEE);
-    add_dist(D::R_KNEE,     D::R_FOOT);
-
-    // Cross constraints — maintain torso shape and shoulder/hip width.
-    // Slightly soft (1e-5) so limbs still flop naturally on big impacts.
-    add_dist(D::L_SHOULDER, D::R_SHOULDER, 1e-5f);  // clavicle span
-    add_dist(D::L_HIP,      D::R_HIP,      1e-5f);  // pelvis span
-    add_dist(D::HEAD,       D::L_SHOULDER, 1e-5f);  // prevent head flop
-    add_dist(D::HEAD,       D::R_SHOULDER, 1e-5f);
-    add_dist(D::CHEST,      D::L_HIP,      1e-5f);  // torso twist stiffness
-    add_dist(D::CHEST,      D::R_HIP,      1e-5f);
-
-    return body;
-}
-
-// ============================================================================
 // makeSoftTetra — regular tetrahedron soft body (4 particles, visible mesh)
 // ============================================================================
 // Particles lie on a sphere of the given radius, inscribed in a regular
@@ -432,6 +342,53 @@ inline entt::entity makeSoftTetra(entt::registry& reg,
 }
 
 // ============================================================================
+// Fixed / weld constraint
+// ============================================================================
+
+inline entt::entity makeFixedConstraint(entt::registry& reg,
+                                          entt::entity anchor,
+                                          entt::entity child,
+                                          const glm::vec3& rest_offset,
+                                          float compliance = 0.f)
+{
+    auto e  = reg.create();
+    auto& f = reg.emplace<fixed_constraint>(e);
+    f.anchor      = anchor;
+    f.child       = child;
+    f.rest_offset = rest_offset;
+    f.compliance  = compliance;
+    return e;
+}
+
+// ============================================================================
+// Torus collider (optionally follows a particle)
+// ============================================================================
+
+inline entt::entity makeTorusCollider(entt::registry& reg,
+                                       const glm::vec3& center,
+                                       float major_radius,
+                                       float minor_radius,
+                                       entt::entity follow_target = entt::null,
+                                       const glm::vec3& follow_offset = { 0.f, 0.f, 0.f },
+                                       float friction    = 0.3f,
+                                       float restitution = 0.7f)
+{
+    auto e  = reg.create();
+    auto& t = reg.emplace<torus_collider>(e);
+    t.center       = center;
+    t.major_radius = major_radius;
+    t.minor_radius = minor_radius;
+    t.friction     = friction;
+    t.restitution  = restitution;
+    if (reg.valid(follow_target)) {
+        auto& fp = reg.emplace<follows_particle>(e);
+        fp.target       = follow_target;
+        fp.world_offset = follow_offset;
+    }
+    return e;
+}
+
+// ============================================================================
 // Static collider factories
 // ============================================================================
 
@@ -481,6 +438,137 @@ inline entt::entity makeStaticSphere(entt::registry& reg,
     c.friction        = friction;
     c.restitution     = restitution;
     return e;
+}
+
+inline entt::entity makeCapsuleCollider(entt::registry& reg,
+                                           entt::entity endpoint_a,
+                                           entt::entity endpoint_b,
+                                           float radius,
+                                           float friction    = 0.3f,
+                                           float restitution = 0.2f)
+{
+    auto e   = reg.create();
+    auto& cap = reg.emplace<capsule_collider>(e);
+    cap.endpoint_a  = endpoint_a;
+    cap.endpoint_b  = endpoint_b;
+    cap.radius      = radius;
+    cap.friction    = friction;
+    cap.restitution = restitution;
+    return e;
+}
+
+// ============================================================================
+// attachSpin — add angular state to an existing particle (typically a ball).
+// ============================================================================
+// Hollow sphere: I = 2/3 * m * r².  Solid sphere: I = 2/5 * m * r².
+inline spin& attachSpin(entt::registry& reg,
+                         entt::entity e,
+                         float mass,
+                         float radius,
+                         float magnus_scale = 0.003f,
+                         float ang_damping  = 0.995f,
+                         bool  hollow       = true)
+{
+    float I = hollow
+        ? (2.f / 3.f) * mass * radius * radius
+        : (2.f / 5.f) * mass * radius * radius;
+    auto& sp        = reg.get_or_emplace<spin>(e);
+    sp.inv_inertia  = I > 0.f ? 1.f / I : 0.f;
+    sp.magnus_scale = magnus_scale;
+    sp.ang_damping  = ang_damping;
+    return sp;
+}
+
+// ============================================================================
+// Hinge constraint factory
+// ============================================================================
+
+inline entt::entity makeHingeConstraint(entt::registry& reg,
+                                           entt::entity anchor,
+                                           entt::entity child,
+                                           const glm::vec3& rest_direction,
+                                           float rest_distance,
+                                           float compliance      = 1e-3f,
+                                           const glm::vec3& axis = { 0.f, 0.f, 0.f },
+                                           float max_swing_angle = 0.f)
+{
+    auto e  = reg.create();
+    auto& h = reg.emplace<hinge_constraint>(e);
+    h.anchor          = anchor;
+    h.child           = child;
+    glm::vec3 rd      = rest_direction;
+    float len         = glm::length(rd);
+    h.rest_direction  = len > 1e-9f ? rd / len : glm::vec3(0.f, 1.f, 0.f);
+    h.rest_distance   = rest_distance > 0.f ? rest_distance : len;
+    h.compliance      = compliance;
+    h.axis            = axis;
+    h.max_swing_angle = max_swing_angle;
+    return e;
+}
+
+// ============================================================================
+// Rigid rod — 2 particles, stiff shaft + compliant base hinge
+// ============================================================================
+struct RigidRodConfig {
+    float shaft_compliance  = 1e-10f;   // stretch stiffness along the rod
+    float hinge_compliance  = 1e-3f;    // base spring / sway
+    float inv_mass          = 0.1f;     // tip mass (root is pinned)
+    glm::vec3 hinge_axis    { 0.f, 0.f, 0.f };  // 0 = 3D swing toward rest pose
+    float max_swing_angle   = 0.5f;     // radians; 0 = no hard cone cap
+};
+
+inline entt::entity makeRigidRod(entt::registry& reg,
+                                  const glm::vec3& base_pos,
+                                  const glm::vec3& tip_pos,
+                                  const RigidRodConfig& cfg = {})
+{
+    int bid = detail::next_body_id();
+
+    auto body = reg.create();
+    auto& rb  = reg.emplace<rigid_body>(body);
+
+    rb.root_particle = make_particle(reg, base_pos, 0.f, bid);
+    rb.tip_particle  = make_particle(reg, tip_pos, cfg.inv_mass, bid);
+    rb.particles     = { rb.root_particle, rb.tip_particle };
+
+    glm::vec3 delta = tip_pos - base_pos;
+    float     len   = glm::length(delta);
+    glm::vec3 rest_dir = len > 1e-9f ? delta / len : glm::vec3(0.f, 1.f, 0.f);
+    if (len < 1e-9f) len = 1.f;
+
+    {
+        auto ce = reg.create();
+        auto& dc = reg.emplace<distance_constraint>(ce);
+        dc.a          = rb.root_particle;
+        dc.b          = rb.tip_particle;
+        dc.rest_len   = len;
+        dc.compliance = cfg.shaft_compliance;
+        rb.constraints.push_back(ce);
+    }
+
+    {
+        auto he = makeHingeConstraint(reg,
+            rb.root_particle, rb.tip_particle,
+            rest_dir, len,
+            cfg.hinge_compliance, cfg.hinge_axis, cfg.max_swing_angle);
+        rb.constraints.push_back(he);
+    }
+
+    // Rod orientation on tip (pseudo rigid-body spin for rendering / future torque).
+    float mass = cfg.inv_mass > 1e-9f ? 1.f / cfg.inv_mass : 10.f;
+    float shaft_r = glm::length(delta) * 0.04f;
+    if (shaft_r < 0.05f) shaft_r = 0.05f;
+    auto& sp = attachSpin(reg, rb.tip_particle, mass, shaft_r, 0.f, 0.995f, true);
+    if (len > 1e-9f) {
+        glm::vec3 up(0.f, 1.f, 0.f);
+        glm::vec3 dir = rest_dir;
+        glm::vec3 axis = glm::cross(up, dir);
+        float ang = std::acos(glm::clamp(glm::dot(up, dir), -1.f, 1.f));
+        if (glm::length(axis) > 1e-9f)
+            sp.orientation = glm::normalize(glm::angleAxis(ang, glm::normalize(axis)));
+    }
+
+    return body;
 }
 
 // ============================================================================

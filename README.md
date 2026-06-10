@@ -15,6 +15,7 @@ Cloth, ropes, soft bodies, and flying rigid spheres — all in one ECS-native so
 - Static plane / box / sphere colliders
 - Wind force component
 - Live-tunable compliance (stiffness) sliders
+- Swept-sphere CCD (planes, spheres, boxes) — safe at extreme speeds
 - Header-only solver — just add `src/` to your include path
 
 ![preview-example-rigidbodies](example-rigidbodies/preview.png)
@@ -68,6 +69,8 @@ pbd::particle              fundamental simulation unit
 pbd::cloth_body            grid of particles + constraint lists
 pbd::rope_body             chain of particles + constraint lists
 pbd::soft_body             cluster of particles + constraint lists
+pbd::rigid_body            stiff particle group (e.g. pole rod)
+pbd::hinge_constraint      base spring / swing joint between two particles
 pbd::distance_constraint   structural / shear / bend / rope link
 pbd::volume_constraint     tetrahedral volume preservation
 pbd::plane_collider        infinite static plane
@@ -76,6 +79,9 @@ pbd::sphere_collider       static or dynamic sphere
 pbd::wind_force            per-scene wind impulse
 
 pbd::makeCloth(...)        → body entity
+pbd::makeRigidRod(...)        → rigid_body (2 particles + shaft + base hinge)
+pbd::makeHingeConstraint(...) → hinge entity
+pbd::makeFixedConstraint(...) → weld entity
 pbd::makeRope(...)         → body entity
 pbd::makeSoftSphere(...)   → body entity
 pbd::makeDynamicSphere(...)→ particle + sphere_collider entity

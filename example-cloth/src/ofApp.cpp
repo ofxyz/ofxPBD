@@ -280,6 +280,21 @@ void ofApp::drawControlPanel() {
         if (ImGui::Button(ICON_FA_PAUSE " Pause", ImVec2(-1,0)))    physics.setPaused(true);
     }
 
+    ImGui::SeparatorText("Cloth Size");
+    {
+        bool rebuild = false;
+        ImGui::SliderInt("Columns",    &clothCols,    4, 60);
+        rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SliderInt("Rows",       &clothRows,    4, 50);
+        rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SliderFloat("Step Size",&clothSpacing, 0.10f, 1.0f, "%.2f");
+        rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::TextDisabled("  width  ~%.1f  height ~%.1f",
+            float(clothCols - 1) * clothSpacing,
+            float(clothRows - 1) * clothSpacing);
+        if (rebuild) resetScene();
+    }
+
     ImGui::SeparatorText("Cloth");
     bool changed = false;
     changed |= ImGui::SliderFloat("Stiffness",      &distCompliance, 0.f, 1e-2f, "%.4f");
