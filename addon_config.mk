@@ -3,7 +3,7 @@ meta:
 	ADDON_DESCRIPTION = Unified XPBD physics for openFrameworks — cloth, soft bodies, ropes and rigid spheres in one ECS-native solver.
 	ADDON_AUTHOR = ofKitty
 	ADDON_TAGS = "physics" "pbd" "xpbd" "cloth" "softbody" "rope" "ecs" "entt"
-	ADDON_URL = https://github.com/ofKitty/ofxPBD
+	ADDON_URL = https://github.com/ofxyz/ofxPBD
 
 common:
 	# ofxEnTT provides EnTT headers (required).
