@@ -498,6 +498,9 @@ void ofApp::drawControlPanel() {
         rebuild |= ImGui::IsItemDeactivatedAfterEdit();
         ImGui::SliderFloat("Rail Width", &bridgeWidth,    0.3f, 5.f, "%.2f");
         rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SliderFloat("Compliance", &bridgeCompliance, 0.f, 0.02f, "%.5f");
+        rebuild |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SetItemTooltip("XPBD stretch compliance: 0 is rigid; higher values make the bridge springier.");
         if (rebuild) resetBridge();
     }
 

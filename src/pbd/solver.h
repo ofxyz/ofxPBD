@@ -18,6 +18,7 @@
 #include "constraints.h"
 #include "broadphase.h"
 #include <entt/entity/registry.hpp>
+#include <algorithm>
 #include <cmath>     // std::isfinite
 #include <functional>
 
@@ -43,16 +44,21 @@ public:
 
     void update(entt::registry& reg, float dt) {
         if (dt < 1e-6f) return;   // skip zero-duration frames (first-frame fluke)
-        float sdt = dt / float(config.substeps);
+        const int substeps = std::max(config.substeps, 1);
+        float sdt = dt / float(substeps);
 
-        // Collect any wind force entity once per frame
+        // Collect global force components once per frame.
+        glm::vec3 gravity = config.gravity;
+        reg.view<gravity_override>().each([&](const gravity_override& go) {
+            gravity = go.gravity;
+        });
         glm::vec3 wind { 0.f };
         reg.view<wind_force>().each([&](const wind_force& wf) {
             wind += wf.direction * wf.strength;
         });
 
-        for (int s = 0; s < config.substeps; ++s) {
-            predict(reg, sdt, wind);
+        for (int s = 0; s < substeps; ++s) {
+            predict(reg, sdt, gravity, wind);
             resolve_collisions(reg, sdt, config.enable_ccd, config.ccd_skin, config.ccd_point_radius,
                 config.enable_cloth_self_collision, config.cloth_self_collision_scale, true, true);
             resolve_collisions(reg, sdt, false, config.ccd_skin, config.ccd_point_radius,
@@ -75,28 +81,37 @@ public:
 
 private:
     // ------------------------------------------------------------------
-    void predict(entt::registry& reg, float dt, const glm::vec3& wind) {
+    void predict(entt::registry& reg,
+                 float dt,
+                 const glm::vec3& gravity,
+                 const glm::vec3& wind) {
         reg.view<particle>().each([&](auto e, particle& p) {
             if (p.inv_mass < 1e-9f) return;
             if (reg.all_of<kinematic_tag>(e)) return;
 
             p.prev_position  = p.position;
-            p.velocity      += config.gravity * dt;
+            p.velocity      += gravity * dt;
             p.velocity      += wind * (p.inv_mass * dt);
+
+            // Magnus must affect velocity before position prediction. Applying it
+            // afterwards is lost when update_velocities() reconstructs velocity.
+            if (auto* sp = reg.try_get<spin>(e)) {
+                const float angular_speed = glm::length(sp->angular_vel);
+                if (angular_speed > 1e-4f && sp->magnus_scale > 1e-8f)
+                    p.velocity += glm::cross(sp->angular_vel, p.velocity)
+                                * sp->magnus_scale * dt;
+            }
+
             p.velocity      *= config.damping;
             p.position      += p.velocity * dt;
         });
 
-        // Optional spin: Magnus force + orientation integration.
+        // Optional spin orientation integration.
         reg.view<particle, spin>().each([&](auto e, particle& p, spin& sp) {
             if (p.inv_mass < 1e-9f) return;
             if (reg.all_of<kinematic_tag>(e)) return;
 
-            // Magnus: F ∝ ω × v
             float spd = glm::length(sp.angular_vel);
-            if (spd > 1e-4f && sp.magnus_scale > 1e-8f)
-                p.velocity += glm::cross(sp.angular_vel, p.velocity) * sp.magnus_scale * dt;
-
             // Integrate orientation: rotate by ω * dt each substep
             if (spd > 1e-6f) {
                 glm::vec3 axis = sp.angular_vel / spd;
@@ -116,7 +131,7 @@ private:
         reg.view<volume_constraint>().each([&](const volume_constraint& c) {
             solve_volume(reg, c, frame_dt);
         });
-        // bend_constraint entities (if any were added manually):
+        // Weld constraints.
         reg.view<fixed_constraint>().each([&](const fixed_constraint& c) {
             solve_fixed(reg, c, frame_dt);
         });

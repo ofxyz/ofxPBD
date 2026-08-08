@@ -124,14 +124,6 @@ struct bend_constraint {
 // Keeps |child - anchor| = rest_distance and pulls direction toward rest_direction.
 // axis != 0  → rotation only in the plane perpendicular to axis (2D hinge).
 // axis == 0  → 3D swing; optional max_swing_angle limits cone half-angle (rad).
-// Weld: keeps (b.position - a.position) == rest_offset in world space.
-struct fixed_constraint {
-    entt::entity anchor = entt::null;
-    entt::entity child  = entt::null;
-    glm::vec3  rest_offset { 0.f };
-    float      compliance  = 0.f;
-};
-
 struct hinge_constraint {
     entt::entity anchor = entt::null;
     entt::entity child  = entt::null;
@@ -140,6 +132,14 @@ struct hinge_constraint {
     glm::vec3  axis           { 0.f, 0.f, 0.f };   // zero = 3D swing toward rest_direction
     float      max_swing_angle = 0.f;              // 0 = no extra limit (only spring to rest)
     float      compliance     = 1e-3f;
+};
+
+// Weld: keeps (b.position - a.position) == rest_offset in world space.
+struct fixed_constraint {
+    entt::entity anchor = entt::null;
+    entt::entity child  = entt::null;
+    glm::vec3  rest_offset { 0.f };
+    float      compliance  = 0.f;
 };
 
 // Tetrahedral volume preservation for soft bodies

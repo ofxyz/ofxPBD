@@ -529,7 +529,8 @@ inline void resolve_collisions(entt::registry& reg,
 
         for (auto& sp : static_spheres) {
             if (!collision::canCollide(pf, collision_filter_of(reg, sp.entity))) continue;
-            solve_sphere_contact_static(p, sp.center, sp.col, sph_r, sdt);
+            solve_sphere_contact_static(
+                p, sp.center, sp.col, sph_r, sdt, sph_rest, sph_fric, sp_ptr);
         }
 
         for (auto& bx : static_boxes) {
@@ -562,7 +563,10 @@ inline void resolve_collisions(entt::registry& reg,
             std::vector<capsule_segment> rope_capsules;
             rope_capsules.reserve(body_capsules.size());
             for (const auto& seg : body_capsules) {
-                if (seg.body_kind == capsule_body_kind::kCloth) continue;
+                // Collider capsules were already resolved in Pass 1.
+                if (seg.body_kind == capsule_body_kind::kCloth ||
+                    seg.body_kind == capsule_body_kind::kCollider)
+                    continue;
                 rope_capsules.push_back(seg);
             }
 

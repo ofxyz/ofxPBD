@@ -66,7 +66,6 @@ private:
 
     // Wind
     float windStrength = 4.f;  // non-zero default so bridge sways immediately
-    float windPhase    = 0.f;
 
     // Cannonballs
     std::vector<entt::entity> balls;

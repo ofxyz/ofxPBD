@@ -178,7 +178,10 @@ inline void solve_sphere_contact_static(particle& p,
                                          const glm::vec3& center,
                                          const sphere_collider& sph,
                                          float radius = 0.f,
-                                         float sdt    = 0.f)
+                                         float sdt    = 0.f,
+                                         float extra_restitution = 0.f,
+                                         float extra_friction    = 0.f,
+                                         spin* sp                = nullptr)
 {
     float     total_r = sph.radius + radius;
     glm::vec3 diff    = p.position - center;
@@ -197,10 +200,29 @@ inline void solve_sphere_contact_static(particle& p,
 
     glm::vec3 v  = implied_velocity(p, sdt);
     float vn = glm::dot(v, n);
-    if (vn < 0.f) {
-        p.prev_position += (1.f + sph.restitution) * vn * sdt * n;
-        glm::vec3 vt = v - vn * n;
-        p.prev_position += std::min(sph.friction, 1.f) * vt * sdt;
+    const float e = std::max(sph.restitution, extra_restitution);
+    const float f = std::min(std::max(sph.friction, extra_friction), 1.f);
+    if (vn < 0.f)
+        p.prev_position += (1.f + e) * vn * sdt * n;
+
+    const float mu_n = (vn < -1e-7f) ? -vn : (9.81f * sdt);
+    const float max_reduce = f * mu_n;
+    if (sp && radius > 0.f) {
+        const glm::vec3 r_c = -radius * n;
+        const glm::vec3 v_contact = v + glm::cross(sp->angular_vel, r_c);
+        const glm::vec3 v_t = v_contact - glm::dot(v_contact, n) * n;
+        const float vt_len = glm::length(v_t);
+        if (vt_len > 1e-6f) {
+            const float reduce = std::min(max_reduce, vt_len);
+            const glm::vec3 t = v_t / vt_len;
+            p.prev_position += reduce * sdt * t;
+            sp->angular_vel -= reduce * sp->inv_inertia * glm::cross(r_c, t);
+        }
+    } else {
+        const glm::vec3 vt = v - vn * n;
+        const float vt_len = glm::length(vt);
+        if (vt_len > 1e-6f)
+            p.prev_position += std::min(max_reduce, vt_len) * sdt * (vt / vt_len);
     }
 }
 
@@ -515,7 +537,7 @@ inline void solve_torus_contact(particle& p,
     if (torus_skip_inner_opening(torus, p.position, sphere_radius, frame.n_out))
         return;
 
-    const glm::vec3 n = frame.n_out;
+    glm::vec3 n = frame.n_out;
     const float slop  = contact_band_slop(sphere_radius);
     if (gap > slop) return;
 
@@ -526,6 +548,7 @@ inline void solve_torus_contact(particle& p,
             if (gap >= -slop) break;
             p.position += frame.n_out * (-gap);
         }
+        n = frame.n_out;
     }
 
     if (sdt < 1e-9f) return;
@@ -758,30 +781,33 @@ inline void solve_hinge(entt::registry& reg,
     dir_p /= lp;
     rest_p /= lr;
 
-    float cos_a = glm::clamp(glm::dot(dir_p, rest_p), -1.f, 1.f);
-    float angle = std::acos(cos_a);
+    const float cos_a = glm::clamp(glm::dot(dir_p, rest_p), -1.f, 1.f);
+    const float angle = std::acos(cos_a);
+    if (angle < 1e-6f) return;
 
-    // Optional hard cone limit
+    // The spring normally targets the rest direction. Outside a hard swing
+    // cone, target its boundary instead so the limit does not collapse the
+    // joint all the way back to the rest pose.
+    glm::vec3 goal_dir = rest_p;
     if (h.max_swing_angle > 1e-6f && angle > h.max_swing_angle) {
-        glm::vec3 rot_ax = glm::cross(dir_p, rest_p);
-        if (glm::length(rot_ax) > 1e-9f) {
-            rot_ax = glm::normalize(rot_ax);
-            float excess = angle - h.max_swing_angle;
-            glm::quat q = glm::angleAxis(-excess, rot_ax);
-            dir_p = glm::normalize(q * dir_p);
-            angle = h.max_swing_angle;
+        glm::vec3 rot_axis = glm::cross(rest_p, dir_p);
+        const float axis_len = glm::length(rot_axis);
+        if (axis_len > 1e-9f) {
+            rot_axis /= axis_len;
+            goal_dir = glm::normalize(
+                glm::angleAxis(h.max_swing_angle, rot_axis) * rest_p);
+        } else {
+            // Antiparallel directions have no unique cone meridian.
+            glm::vec3 ref = std::abs(rest_p.y) < 0.9f
+                ? glm::vec3(0.f, 1.f, 0.f)
+                : glm::vec3(1.f, 0.f, 0.f);
+            rot_axis = glm::normalize(glm::cross(rest_p, ref));
+            goal_dir = glm::normalize(
+                glm::angleAxis(h.max_swing_angle, rot_axis) * rest_p);
         }
     }
 
-    float C_angle = angle;
-    if (C_angle < 1e-6f) return;
-
-    glm::vec3 rot_axis = glm::cross(dir_p, rest_p);
-    float sin_a = glm::length(rot_axis);
-    if (sin_a < 1e-9f) return;
-    rot_axis /= sin_a;
-
-    glm::vec3 goal_pos = pa->position + rest_p * h.rest_distance;
+    glm::vec3 goal_pos = pa->position + goal_dir * h.rest_distance;
     glm::vec3 C_vec    = pb->position - goal_pos;
 
     float w = pa->inv_mass + pb->inv_mass;

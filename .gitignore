@@ -16,3 +16,9 @@ bin/
 
 # macOS
 .DS_Store
+
+dll/
+
+*.pdb
+
+addons.lnk

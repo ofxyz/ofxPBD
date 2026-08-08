@@ -319,7 +319,7 @@ void ofApp::drawControlPanel() {
                           "Raise to let the sheet elongate and droop under gravity.");
     changed |= ImGui::SliderFloat("Bend Resist",    &bendCompliance, 0.f, 1e-1f, "%.4f");
     if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Skip-1 bend links — lower = easier folding");
+        ImGui::SetTooltip("Skip-1 bend links — lower = stiffer, higher = easier folding");
     if (changed) {
         // Live-update constraint compliances on the existing cloth
         if (reg.valid(clothBody)) {

@@ -1,0 +1,13 @@
+ofxPBD
+ofxEnTT
+ofxEnTTKit
+ofxImGui
+ofxImGuiStyle
+ofxImGuiFileDialog
+ofxImGuiTextEdit
+ofxVectorEditor
+ofxImGuizmo
+ofxEnTTInspector
+ofxKit
+ofxMagicEnum
+ofxSwatches

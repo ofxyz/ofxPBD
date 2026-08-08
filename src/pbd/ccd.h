@@ -568,6 +568,11 @@ inline void apply_ccd_sphere_particle(particle& p,
 // Update static colliders that follow simulated particles.
 inline void update_followed_colliders(entt::registry& reg)
 {
+    reg.view<sphere_collider, follows_particle>().each([&](auto, sphere_collider& sc, const follows_particle& fp) {
+        if (auto* p = reg.try_get<particle>(fp.target))
+            sc.static_position = p->position + fp.world_offset;
+    });
+
     reg.view<box_collider, follows_particle>().each([&](auto, box_collider& bc, const follows_particle& fp) {
         if (auto* p = reg.try_get<particle>(fp.target))
             bc.static_position = p->position + fp.world_offset;
@@ -681,37 +686,6 @@ inline void apply_ccd_sphere_pair(particle& pa,
             ccd_sync_prev_swept(pb, b0, b1);
             return;
         }
-    }
-}
-
-inline void apply_ccd_sphere_tori(particle& p,
-                                   float sphere_radius,
-                                   const std::vector<torus_collider>& tori,
-                                   float sdt,
-                                   float skin = 1e-4f)
-{
-    if (sphere_radius < 1e-6f || tori.empty()) return;
-
-    const glm::vec3 x0 = p.prev_position;
-    const glm::vec3 x1 = p.position;
-    float best_t       = 2.f;
-    glm::vec3 best_n   { 0.f, 1.f, 0.f };
-
-    for (const auto& torus : tori) {
-        float t = sweep_sphere_torus_t(x0, x1, torus, sphere_radius);
-        if (t < 0.f || t >= best_t) continue;
-        glm::vec3 hit = x0 + (x1 - x0) * t;
-        torus_frame frame;
-        if (!torus_centerline_frame(torus, hit, frame)) continue;
-        if (torus_skip_inner_opening(torus, hit, sphere_radius, frame.n_out))
-            continue;
-        best_t = t;
-        best_n = frame.n_out;
-    }
-
-    if (best_t <= 1.f) {
-        p.position = x0 + (x1 - x0) * best_t + best_n * skin;
-        ccd_sync_prev_swept(p, x0, x1);
     }
 }
 

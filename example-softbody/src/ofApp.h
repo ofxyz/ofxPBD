@@ -14,6 +14,10 @@
 
 #include <vector>
 
+// Soft-body sandbox: drop squishy XPBD volumes into a walled pit and watch
+// them squash, bounce, and settle. Spheres are jelly balls; tetras are
+// pointy jelly crystals for contrast.
+
 class ofApp : public ofBaseApp {
 public:
     void setup()  override;
@@ -27,6 +31,8 @@ private:
     void resetScene();
     void spawnSoftSphere();
     void spawnSoftTetra();
+    void spawnWave();
+    void applyLiveCompliance();
     void drawScene();
     void drawGround();
     void drawSoftBodies();
@@ -34,7 +40,6 @@ private:
     void drawDockspace();
     void drawControlPanel();
 
-    // Physics
     entt::registry reg;
     ofxPBD         physics;
 
@@ -48,23 +53,19 @@ private:
     };
     std::vector<SoftBodyEntry> softBodies;
 
-    // Params
-    float spawnRadius      = 0.7f;
-    float volCompliance    = 8e-4f;   // squishier default so deformation is visible
-    float distCompliance   = 1e-5f;   // stiff enough to hold shape
-    int   maxBodies        = 14;
-    float spawnHeight      = 9.f;
-    int   shapeChoice      = 0;       // 0=mix, 1=sphere, 2=tetra
+    float spawnRadius      = 0.85f;
+    float volCompliance    = 2e-3f;   // higher = squishier volume
+    float distCompliance   = 4e-4f;   // higher = looser skin
+    int   maxBodies        = 16;
+    float spawnHeight      = 10.f;
+    int   shapeChoice      = 1;       // default: jelly spheres (clearest demo)
 
-    // Lighting
     ofLight    keyLight;
     ofLight    fillLight;
+    ofEasyCam  cam;
 
-    // Camera
-    ofEasyCam cam;
-
-    // ImGui
     ofxImGui::Gui gui;
     bool          dockLayoutBuilt = false;
     bool          wireframe       = false;
+    bool          showHelp        = true;
 };

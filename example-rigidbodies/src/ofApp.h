@@ -39,6 +39,7 @@ private:
     };
     std::vector<BallInfo> pyramidBalls;
     std::vector<BallInfo> cannonBalls;
+    std::vector<entt::entity> rigidRods;
 
     void buildScene();
     void clearScene();

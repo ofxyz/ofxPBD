@@ -120,6 +120,18 @@ void ofApp::buildScene() {
         }
     }
 
+    // A rack of compliant rigid rods demonstrates the addon's articulated
+    // rigid-body API alongside the sphere stack.
+    pbd::RigidRodConfig rodCfg;
+    rodCfg.inv_mass = 0.35f;
+    rodCfg.hinge_compliance = 2e-3f;
+    rodCfg.max_swing_angle = glm::radians(55.f);
+    for (int i = 0; i < 3; ++i) {
+        const glm::vec3 base(-3.5f + float(i) * 1.1f, 4.8f, -3.5f);
+        rigidRods.push_back(pbd::makeRigidRod(
+            reg, base, base + glm::vec3(0.35f * float(i - 1), -2.2f, 0.f), rodCfg));
+    }
+
     shotCount = 0;
 }
 
@@ -127,8 +139,10 @@ void ofApp::buildScene() {
 void ofApp::clearScene() {
     for (auto& bi : pyramidBalls)  if (reg.valid(bi.entity)) reg.destroy(bi.entity);
     for (auto& bi : cannonBalls)   if (reg.valid(bi.entity)) reg.destroy(bi.entity);
+    for (auto body : rigidRods) if (reg.valid(body)) pbd::destroyBody(reg, body);
     pyramidBalls.clear();
     cannonBalls.clear();
+    rigidRods.clear();
 
     auto destroyIfValid = [&](entt::entity& e) {
         if (reg.valid(e)) reg.destroy(e);
@@ -190,6 +204,20 @@ void ofApp::drawScene() {
             if (reg.valid(bi.entity))
                 if (auto* p = reg.try_get<pbd::particle>(bi.entity))
                     drawBall(p->position, bi.radius, bi.color);
+
+        ofPushStyle();
+        ofSetLineWidth(8.f);
+        ofSetColor(90, 205, 230);
+        for (auto body : rigidRods) {
+            if (!reg.valid(body)) continue;
+            const auto& rod = reg.get<pbd::rigid_body>(body);
+            const auto& root = reg.get<pbd::particle>(rod.root_particle);
+            const auto& tip = reg.get<pbd::particle>(rod.tip_particle);
+            ofDrawLine(root.position, tip.position);
+            ofDrawSphere(root.position, 0.10f);
+            ofDrawSphere(tip.position, 0.16f);
+        }
+        ofPopStyle();
     }
 }
 
@@ -234,6 +262,12 @@ void ofApp::drawArena() {
         ofDrawLine(f, 0.f, -arenaHalf, f, 0.f, arenaHalf);
         ofDrawLine(-arenaHalf, 0.f, f, arenaHalf, 0.f, f);
     }
+    // Make the four collision planes visible so impacts have an obvious cause.
+    ofSetColor(80, 100, 135, 90);
+    ofDrawBox(0.f, 2.5f, -arenaHalf, arenaHalf * 2.f, 5.f, 0.04f);
+    ofDrawBox(0.f, 2.5f,  arenaHalf, arenaHalf * 2.f, 5.f, 0.04f);
+    ofDrawBox(-arenaHalf, 2.5f, 0.f, 0.04f, 5.f, arenaHalf * 2.f);
+    ofDrawBox( arenaHalf, 2.5f, 0.f, 0.04f, 5.f, arenaHalf * 2.f);
     ofPopStyle();
 }
 

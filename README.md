@@ -53,15 +53,6 @@ void draw()   { cam.begin(); ofxPBD::drawDebug(reg); cam.end(); }
 
 ![preview-example-softbody](example-softbody/preview.png)
 
-
-## Examples
-
-| Example | What it shows |
-|---------|---------------|
-| `example-cloth` | Hanging cloth curtain; left-click anywhere in the scene to fire a cannon ball |
-| `example-softbody` | Squishy octahedral soft spheres; Space to spawn, stiffness slider to go from jelly to rubber |
-| `example-ropes` | Rope bridge with catenary sag; arrow keys roll the blue sphere across; wind slider blows everything sideways |
-
 ## Namespace summary
 
 ```
@@ -71,11 +62,18 @@ pbd::rope_body             chain of particles + constraint lists
 pbd::soft_body             cluster of particles + constraint lists
 pbd::rigid_body            stiff particle group (e.g. pole rod)
 pbd::hinge_constraint      base spring / swing joint between two particles
+pbd::fixed_constraint      world-offset weld between two particles
 pbd::distance_constraint   structural / shear / bend / rope link
 pbd::volume_constraint     tetrahedral volume preservation
 pbd::plane_collider        infinite static plane
 pbd::box_collider          static oriented box
 pbd::sphere_collider       static or dynamic sphere
+pbd::capsule_collider      segment collider between two particles
+pbd::torus_collider        analytic ring collider
+pbd::spin                  angular state, Magnus force, rolling contact
+pbd::collision_filter      optional collision layer and mask
+pbd::kinematic_tag         externally driven particle marker
+pbd::gravity_override      per-scene gravity component
 pbd::wind_force            per-scene wind impulse
 
 pbd::makeCloth(...)        → body entity
@@ -84,9 +82,14 @@ pbd::makeHingeConstraint(...) → hinge entity
 pbd::makeFixedConstraint(...) → weld entity
 pbd::makeRope(...)         → body entity
 pbd::makeSoftSphere(...)   → body entity
+pbd::makeSoftTetra(...)    → tetrahedral soft body
 pbd::makeDynamicSphere(...)→ particle + sphere_collider entity
+pbd::makeStaticSphere(...) → static sphere collider
 pbd::makeStaticPlane(...)  → collider entity
 pbd::makeStaticBox(...)    → collider entity
+pbd::makeTorusCollider(...)→ analytic ring collider
+pbd::makeCapsuleCollider(...) → particle-ended segment collider
+pbd::attachSpin(...)       → angular state on an existing particle
 pbd::destroyBody(...)      → destroys all owned particles + constraints
 
 pbd_kit::buildClothMesh()  → ofMesh  (call once)
